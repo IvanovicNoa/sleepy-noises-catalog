@@ -7,6 +7,8 @@ block publishing the catalog):
 - the feed downloads, is well-formed RSS, and fits the app's size cap;
 - how many episodes it has and on which hosts their audio files live
   (the app skips episodes whose audio is not on a trusted host);
+- where the show's cover and the episodes' covers are, taken the way the
+  app takes them (a cover that is not on a trusted host is not shown);
 - for the newest episode: the redirect chain, and whether the server
   answers byte-range requests at the start and in the middle of the file,
   which the iPhone and Android players need to stream and seek.
@@ -30,6 +32,9 @@ TRUSTED_HOSTS = {
     "megaphone.fm",
     "megaphone.cloud",
     "megaphone.imgix.net",
+    # Megaphone belongs to Spotify and keeps some covers on Spotify's
+    # picture host. This name only: nothing else on spotifycdn.com.
+    "megaphone-images.spotifycdn.com",
     "listen.sleepynoises.com",
     "ivanovicnoa.github.io",
     "pdst.fm",  # Spotify Ad Analytics prefix; redirects to traffic.megaphone.fm
@@ -43,11 +48,40 @@ FEED_UA = "SleepyNoises-FeedCheck/1.0"
 
 
 def trusted(url):
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:  # an address nobody can read, such as "https://[x"
+        return False
     host = (parts.hostname or "").lower()
     return parts.scheme == "https" and any(
         host == h or host.endswith("." + h) for h in TRUSTED_HOSTS
     )
+
+
+def cover(parent):
+    """The cover the app takes for a show (`parent` is the channel) or for an
+    episode (an item), as lib/features/catalog/data/rss_parser.dart does:
+    the iTunes picture, else the RSS one, and only from a trusted host.
+
+    Returns (address, named): `address` is None when the app would show no
+    cover of its own, `named` is every address the feed names there."""
+    itunes = parent.find(ITUNES + "image")
+    named = [
+        itunes.get("href", "") if itunes is not None else "",
+        parent.findtext("image/url") or "",
+    ]
+    named = [address.strip() for address in named if address.strip()]
+    return next((address for address in named if trusted(address)), None), named
+
+
+def where(address):
+    """The host of an address, for a report; says when it is not https."""
+    try:
+        parts = urlsplit(address)
+    except ValueError:
+        return "(unreadable address)"
+    host = parts.hostname or "(none)"
+    return host if parts.scheme == "https" else f"{host} (not https)"
 
 
 class RecordingRedirects(urllib.request.HTTPRedirectHandler):
@@ -124,8 +158,21 @@ def check(podcast):
         return
     print(f"title: {channel.findtext('title')!r}")
 
+    show_cover, named = cover(channel)
+    if show_cover:
+        print(f"cover: {one_line(show_cover)}")
+    elif named:
+        warn(
+            f"{pid}: the show's cover is on a host the app does not trust "
+            f"({', '.join(where(address) for address in named)}); the app shows the show without a cover"
+        )
+    else:
+        warn(f"{pid}: the feed names no cover for the show; the app shows it without one")
+
     items = channel.findall("item")
     hosts = Counter()
+    cover_hosts = Counter()
+    covers_not_shown = Counter()
     usable = []
     for item in items:
         enclosure = item.find("enclosure")
@@ -133,11 +180,23 @@ def check(podcast):
         hosts[urlsplit(audio).hostname or "(none)"] += 1
         if trusted(audio):
             usable.append((item, enclosure, audio))
+        episode_cover, named = cover(item)
+        if episode_cover:
+            cover_hosts[where(episode_cover)] += 1
+        elif named:
+            covers_not_shown[where(named[0])] += 1
     print(f"episodes: {len(items)} in feed, {len(usable)} usable by the app")
     print(f"audio hosts: {dict(hosts)}")
     untrusted = {h: n for h, n in hosts.items() if not trusted(f"https://{h}/")}
     if untrusted:
         warn(f"{pid}: episodes on hosts the app does not trust: {untrusted}")
+    if cover_hosts or covers_not_shown:
+        print(f"episode cover hosts: {dict(cover_hosts + covers_not_shown)}")
+    if covers_not_shown:
+        warn(
+            f"{pid}: episodes whose own cover is on a host the app does not trust: "
+            f"{dict(covers_not_shown)}; the app shows the show's cover for them"
+        )
     if not items:
         warn(f"{pid}: the feed has no episodes yet; the app shows the show with \"New episodes are on their way.\"")
     elif not usable:
