@@ -212,7 +212,7 @@ class WithTheSdk(unittest.TestCase):
         self.assertEqual(api.headers.get("x-api-key"), "not-a-key")
         self.assertEqual([r["custom_id"] for r in api.requests], [f"ep-{i}" for i in range(6)])
         sent = api.requests[0]["params"]
-        self.assertEqual(sent["model"], "claude-opus-5-5")
+        self.assertEqual(sent["model"], "claude-opus-5-6")
         self.assertEqual(sent["max_tokens"], 4000)
         self.assertEqual(
             sent["system"],

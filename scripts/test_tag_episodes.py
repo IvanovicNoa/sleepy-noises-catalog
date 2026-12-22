@@ -214,6 +214,9 @@ class Answers(unittest.TestCase):
         cases = {
             "stopped (refusal)": answer("", "refusal"),
             "stopped (max_tokens)": answer('{"kind": "sound", "tra', "max_tokens"),
+            "stopped (schema_enforcement_failed)": answer(
+                '{"kind": "sound", "traits": ["rain"]}', "schema_enforcement_failed"
+            ),
             "unreadable answer": answer("Sure! Here are the tags."),
             "an answer of another shape": answer("null"),
         }

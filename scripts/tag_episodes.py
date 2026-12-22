@@ -58,7 +58,7 @@ MAX_REVIEW_CHARS = 60000  # a pull request's text holds 65,536
 FEED_UA = "SleepyNoises-Tagger/1.0"
 ITUNES = "{http://www.itunes.com/dtds/podcast-1.0.dtd}"
 CONTENT = "{http://purl.org/rss/1.0/modules/content/}"
-MODEL = "claude-opus-5-5"
+MODEL = "claude-opus-5-6"
 POLL_SECONDS = 30
 POLL_LIMIT_SECONDS = 5 * 60 * 60  # the job times out at 6 hours
 CANCEL_LIMIT_SECONDS = 15 * 60  # for a cancelled batch to stop
@@ -252,7 +252,10 @@ def reviewed(message):
     schema accepts. A kind that is neither "sound" nor "story" is left out
     (None), and the app decides for itself.
     """
-    if message.stop_reason != "end_turn":  # a refusal, or out of tokens
+    # A refusal, out of tokens, or (since the 5.6 models) an answer that
+    # never fit the schema: that one comes as a success too, with half an
+    # answer in it.
+    if message.stop_reason != "end_turn":
         raise ValueError(f"stopped ({message.stop_reason})")
     text = next((b.text for b in message.content if b.type == "text"), "")
     try:
